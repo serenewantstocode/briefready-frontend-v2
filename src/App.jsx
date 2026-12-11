@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 const PROJECTS_STORAGE_KEY = "briefready-projects";
+const SETTINGS_STORAGE_KEY = "briefready-settings";
 const ANALYSIS_API_URL = import.meta.env.VITE_ANALYSIS_API_URL;
 const ANALYSIS_STATUSES = ["Confirmed", "Unclear", "Missing"];
 
@@ -107,9 +108,41 @@ function readSavedProjects() {
   }
 }
 
+function readSavedSettings() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(SETTINGS_STORAGE_KEY) || "{}");
+    return {
+      profileName: typeof saved.profileName === "string" ? saved.profileName : "",
+      email: typeof saved.email === "string" ? saved.email : "",
+      workspaceName: typeof saved.workspaceName === "string" ? saved.workspaceName : "Personal Workspace",
+      emailNotifications: saved.emailNotifications !== false,
+      briefUpdates: saved.briefUpdates !== false,
+      productUpdates: saved.productUpdates === true,
+      compactMode: saved.compactMode === true,
+      reducedMotion: saved.reducedMotion === true,
+    };
+  } catch {
+    return {
+      profileName: "",
+      email: "",
+      workspaceName: "Personal Workspace",
+      emailNotifications: true,
+      briefUpdates: true,
+      productUpdates: false,
+      compactMode: false,
+      reducedMotion: false,
+    };
+  }
+}
+
 function App() {
   const [page, setPage] = useState("landing");
   const [projects, setProjects] = useState(readSavedProjects);
+  const [settings, setSettings] = useState(readSavedSettings);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [readNotificationIds, setReadNotificationIds] = useState([]);
   const [activeProject, setActiveProject] = useState(null);
   const requirements = Array.isArray(activeProject?.analysis) ? activeProject.analysis : [];
   const deliverables = Array.isArray(activeProject?.deliverables) ? activeProject.deliverables : [];
@@ -130,6 +163,33 @@ function App() {
   }, [projects]);
 
   useEffect(() => {
+    document.documentElement.classList.toggle("compact-mode", settings.compactMode);
+    document.documentElement.classList.toggle("reduce-motion", settings.reducedMotion);
+  }, [settings.compactMode, settings.reducedMotion]);
+
+  useEffect(() => {
+    const closePanels = (event) => {
+      if (event.type === "keydown" && event.key === "Escape") {
+        setWorkspaceOpen(false);
+        setProfileMenuOpen(false);
+        setNotificationsOpen(false);
+        setMobileNav(false);
+      }
+      if (event.type === "mousedown") {
+        if (!event.target.closest(".workspace-switcher-wrap")) setWorkspaceOpen(false);
+        if (!event.target.closest(".profile-menu-wrap")) setProfileMenuOpen(false);
+        if (!event.target.closest(".notification-wrap")) setNotificationsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", closePanels);
+    document.addEventListener("keydown", closePanels);
+    return () => {
+      document.removeEventListener("mousedown", closePanels);
+      document.removeEventListener("keydown", closePanels);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!activeProject) return;
     setActiveProject((project) => project?.id === activeProject.id ? { ...project, questions } : project);
     setProjects((old) => old.map((project) => project.id === activeProject.id ? { ...project, questions } : project));
@@ -144,6 +204,15 @@ function App() {
   const navigate = (next) => {
     setPage(next);
     setMobileNav(false);
+    setWorkspaceOpen(false);
+    setNotificationsOpen(false);
+  };
+
+  const signOut = () => {
+    setWorkspaceOpen(false);
+    setNotificationsOpen(false);
+    setActiveProject(null);
+    navigate("landing");
   };
 
   const createProject = (event) => {
@@ -283,10 +352,26 @@ function App() {
     { id: "projects", label: "My Briefs", icon: FolderKanban },
   ];
 
+  const notificationItems = useMemo(() => projects
+    .slice()
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0))
+    .slice(0, 5)
+    .map((project) => ({
+      id: `project-${project.id}`,
+      title: project.briefStatus === "Ready for Review" ? "Brief ready for review" : "Project updated",
+      detail: project.name,
+      date: formatProjectDate(project),
+    })), [projects]);
+  const unreadNotifications = notificationItems.filter((item) => !readNotificationIds.includes(item.id)).length;
+  const profileInitial = settings.profileName?.trim().charAt(0).toUpperCase() || "W";
+  const profileName = settings.profileName?.trim() || "Workspace Member";
+  const workspaceName = settings.workspaceName?.trim() || "Personal Workspace";
+
   const pageTitle = {
     dashboard: "Dashboard", projects: "My Briefs", create: "Create a project",
     request: "Create a New Brief", overview: "Project overview", analysis: "Analysis Results",
-    questions: "Clarification questions", client: "Client interview", brief: "Final project brief"
+    questions: "Clarification questions", client: "Client interview", brief: "Final project brief",
+    settings: "Settings", help: "Help Center"
   }[page] || "Overview";
 
   if (["landing", "login", "signup"].includes(page)) {
@@ -303,10 +388,19 @@ function App() {
           <span>brief<span className="brand-light">ready</span></span>
           <button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Close menu"><X size={18}/></button>
         </div>
-        <div className="workspace-switcher">
-          <div className="workspace-avatar">J</div>
-          <div className="workspace-copy"><strong>Personal workspace</strong><span>Free plan</span></div>
-          <ChevronDown size={15} className="muted-icon"/>
+        <div className="workspace-switcher-wrap">
+          <button className="workspace-switcher" type="button" onClick={() => setWorkspaceOpen((open) => !open)} aria-expanded={workspaceOpen} aria-haspopup="menu">
+            <div className="workspace-avatar">{workspaceName.charAt(0).toUpperCase() || "W"}</div>
+            <div className="workspace-copy"><strong>{workspaceName}</strong><span>Free plan</span></div>
+            <ChevronDown size={15} className="muted-icon"/>
+          </button>
+          {workspaceOpen && <div className="workspace-menu" role="menu">
+            <button role="menuitem" onClick={() => navigate("projects")}><FolderKanban size={16}/><span>My Workspace</span></button>
+            <button role="menuitem" onClick={() => navigate("settings")}><Settings size={16}/><span>Account Settings</span></button>
+            <button role="menuitem" onClick={() => navigate("help")}><CircleHelp size={16}/><span>Help Center</span></button>
+            <div className="workspace-menu-divider"/>
+            <button role="menuitem" className="workspace-signout" onClick={signOut}><ArrowLeft size={16}/><span>Sign Out</span></button>
+          </div>}
         </div>
         <div className="nav-label">WORKSPACE</div>
         <nav className="side-nav">
@@ -318,19 +412,27 @@ function App() {
           ))}
         </nav>
         <div className="nav-label tools-label">TOOLS</div>
-        <button className="nav-item" onClick={() => notify("Settings will be connected in a later iteration.")}><Settings size={17}/><span>Settings</span></button>
-        <button className="nav-item" onClick={() => notify("Help centre is coming soon.")}><CircleHelp size={17}/><span>Help centre</span></button>
+        <button className={`nav-item ${page === "settings" ? "active" : ""}`} onClick={() => navigate("settings")}><Settings size={17}/><span>Settings</span></button>
+        <button className={`nav-item ${page === "help" ? "active" : ""}`} onClick={() => navigate("help")}><CircleHelp size={17}/><span>Help center</span></button>
         <div className="sidebar-bottom">
           <div className="upgrade-card">
             <div className="upgrade-icon"><Zap size={15}/></div>
             <strong>Make every brief clearer.</strong>
             <p>Keep decisions, scope and deliverables in one place.</p>
-            <button onClick={() => notify("You're already exploring BriefReady.")}>Explore workspace <ArrowUpRight size={13}/></button>
+            <button onClick={() => navigate("projects")}>Explore workspace <ArrowUpRight size={13}/></button>
           </div>
-          <div className="profile-row">
-            <div className="profile-avatar">JS</div>
-            <div className="profile-copy"><strong>Jyoti Singh</strong><span>Freelancer</span></div>
-            <MoreHorizontal size={18} className="muted-icon"/>
+          <div className="profile-menu-wrap">
+            <button className="profile-row" type="button" onClick={() => setProfileMenuOpen((open) => !open)} aria-expanded={profileMenuOpen} aria-haspopup="menu">
+              <div className="profile-avatar">{profileInitial}</div>
+              <div className="profile-copy"><strong>{profileName}</strong><span>{settings.email || "Personal account"}</span></div>
+              <MoreHorizontal size={18} className="muted-icon"/>
+            </button>
+            {profileMenuOpen && <div className="profile-menu" role="menu">
+              <button role="menuitem" onClick={() => navigate("settings")}><Settings size={16}/><span>Account settings</span></button>
+              <button role="menuitem" onClick={() => navigate("help")}><CircleHelp size={16}/><span>Help Center</span></button>
+              <div className="workspace-menu-divider"/>
+              <button role="menuitem" className="workspace-signout" onClick={signOut}><ArrowLeft size={16}/><span>Sign Out</span></button>
+            </div>}
           </div>
         </div>
       </aside>
@@ -344,9 +446,24 @@ function App() {
             <span className="breadcrumb">Workspace</span><span className="crumb-slash">/</span><span className="breadcrumb-current">{pageTitle}</span>
           </div>
           <div className="topbar-actions">
-            <div className="system-status"><span className="status-dot"/> All systems normal</div>
-            <button className="icon-button notification-button" onClick={() => notify("You're all caught up.")} aria-label="Notifications"><Bell size={17}/><i/></button>
-            <div className="top-avatar">JS</div>
+            <div className="system-status"><span className="status-dot"/> Workspace overview</div>
+            <div className="notification-wrap">
+              <button className="icon-button notification-button" onClick={() => setNotificationsOpen((open) => !open)} aria-label="Notifications" aria-expanded={notificationsOpen}>
+                <Bell size={18}/>{unreadNotifications > 0 && <i/>}
+              </button>
+              {notificationsOpen && <div className="notification-panel" role="dialog" aria-label="Notifications">
+                <div className="notification-panel-head"><strong>Notifications</strong>{notificationItems.length > 0 && <button type="button" onClick={() => setReadNotificationIds(notificationItems.map((item) => item.id))}>Mark all read</button>}</div>
+                {notificationItems.length > 0 ? <div className="notification-list">
+                  {notificationItems.map((item) => <button type="button" key={item.id} onClick={() => { setReadNotificationIds((ids) => [...ids, item.id]); const project = projects.find((project) => `project-${project.id}` === item.id); if (project) openProject(project); }}>
+                    <span className={readNotificationIds.includes(item.id) ? "notification-read-dot" : "notification-unread-dot"}/>
+                    <span><strong>{item.title}</strong><small>{item.detail}</small><time>{item.date}</time></span>
+                    <ArrowUpRight size={14}/>
+                  </button>)}
+                </div> : <div className="notification-empty"><CheckCheck size={18}/><strong>You're all caught up</strong><p>Brief updates will appear here as you work.</p></div>}
+              </div>}
+            </div>
+            <button className="top-avatar" type="button" onClick={() => navigate("settings")} aria-label="Open account settings">{profileInitial}</button>
+            <button className="signout-button" type="button" onClick={signOut}>Sign Out</button>
           </div>
         </header>
 
@@ -361,6 +478,8 @@ function App() {
           {page === "questions" && <Questions project={activeProject} questions={questions} setQuestions={setQuestions} addQuestion={addQuestion} onBack={() => navigate("analysis")} onBrief={() => navigate("brief")}/>}
           {page === "client" && <ClientPortal questions={questions} setQuestions={setQuestions} notify={notify}/>}
           {page === "brief" && <FinalBrief project={activeProject} requirements={requirements} questions={questions} deliverables={deliverables} onUpdate={(changes) => updateBriefProject(activeProject?.id, changes)} onBack={() => navigate("questions")} onSave={() => saveBrief(activeProject?.id)}/>}
+          {page === "settings" && <SettingsPage settings={settings} setSettings={setSettings} notify={notify}/>}
+          {page === "help" && <HelpCenter onNavigate={navigate}/>}
           </div>
           <footer className="footer"><span>BRIEFREADY <span className="footer-sep">/</span> CLARITY BEFORE YOU CREATE</span><span>Built for better project conversations <span className="emerald">✳</span></span></footer>
         </div>
@@ -394,6 +513,89 @@ function formatProjectDate(project) {
   if (!value) return "Date unavailable";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function SettingsPage({ settings, setSettings, notify }) {
+  const [draft, setDraft] = useState(settings);
+
+  useEffect(() => setDraft(settings), [settings]);
+
+  const update = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
+  const save = (event) => {
+    event.preventDefault();
+    try {
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(draft));
+      setSettings(draft);
+      notify("Preferences saved on this device.");
+    } catch {
+      notify("Your browser could not save these preferences.");
+    }
+  };
+
+  return <>
+    <PageHeading eyebrow="ACCOUNT & WORKSPACE" title={<>Settings <em>and preferences.</em></>} description="Manage your profile, workspace and how BriefReady appears on this device."/>
+    <form className="settings-layout" onSubmit={save}>
+      <section className="surface-card settings-section">
+        <Eyebrow>PROFILE</Eyebrow>
+        <h2>Profile details</h2>
+        <div className="settings-grid">
+          <label>Display name<input value={draft.profileName} onChange={(event) => update("profileName", event.target.value)} placeholder="Your name"/></label>
+          <label>Email address<input type="email" value={draft.email} onChange={(event) => update("email", event.target.value)} placeholder="you@example.com"/></label>
+        </div>
+      </section>
+      <section className="surface-card settings-section">
+        <Eyebrow>WORKSPACE</Eyebrow>
+        <h2>Workspace preferences</h2>
+        <div className="settings-grid">
+          <label>Workspace name<input value={draft.workspaceName} onChange={(event) => update("workspaceName", event.target.value)} placeholder="Personal Workspace"/></label>
+          <div className="settings-readonly"><span>Plan</span><strong>Free plan</strong></div>
+        </div>
+      </section>
+      <section className="surface-card settings-section">
+        <Eyebrow>NOTIFICATIONS</Eyebrow>
+        <h2>Notification preferences</h2>
+        <label className="settings-toggle"><span><strong>Email notifications</strong><small>Receive account and brief updates by email.</small></span><input type="checkbox" checked={draft.emailNotifications} onChange={(event) => update("emailNotifications", event.target.checked)}/></label>
+        <label className="settings-toggle"><span><strong>Brief activity</strong><small>Show updates for saved and ready briefs.</small></span><input type="checkbox" checked={draft.briefUpdates} onChange={(event) => update("briefUpdates", event.target.checked)}/></label>
+        <label className="settings-toggle"><span><strong>Product updates</strong><small>Include occasional product and workflow news.</small></span><input type="checkbox" checked={draft.productUpdates} onChange={(event) => update("productUpdates", event.target.checked)}/></label>
+      </section>
+      <section className="surface-card settings-section">
+        <Eyebrow>APPEARANCE</Eyebrow>
+        <h2>Appearance</h2>
+        <label className="settings-toggle"><span><strong>Compact spacing</strong><small>Reduce padding in workspace panels.</small></span><input type="checkbox" checked={draft.compactMode} onChange={(event) => update("compactMode", event.target.checked)}/></label>
+        <label className="settings-toggle"><span><strong>Reduce motion</strong><small>Minimise interface animations and transitions.</small></span><input type="checkbox" checked={draft.reducedMotion} onChange={(event) => update("reducedMotion", event.target.checked)}/></label>
+        <fieldset className="theme-options">
+          <legend>Theme</legend>
+          <label className="theme-option is-selected">
+            <input type="radio" name="theme" value="dark" checked readOnly/>
+            <span className="theme-preview" aria-hidden="true"><i/><i/></span>
+            <span><strong>Dark</strong><small>Current theme</small></span>
+          </label>
+        </fieldset>
+      </section>
+      <div className="settings-actions"><Button type="submit" icon={Check}>Save preferences</Button></div>
+    </form>
+  </>;
+}
+
+function HelpCenter({ onNavigate }) {
+  const faqs = [
+    ["How do I create my first brief?", "Open Create New Brief, name the project and paste the original client message. BriefReady keeps that message attached to the brief."],
+    ["What does the analysis show?", "Analysis separates stated requirements from unclear or missing details. It uses only the project message and configured analysis service."],
+    ["How do clarification questions work?", "Review generated questions, edit or add your own, then record the client's answers. Answered questions help determine whether a brief is ready."],
+    ["Where are projects stored?", "Projects and supported preferences are saved locally in this browser. Clearing browser data removes them."],
+  ];
+  return <>
+    <PageHeading eyebrow="SUPPORT" title={<>Help <em>Center.</em></>} description="Learn how to move from a client conversation to a clear, reviewable project brief." action={<Button onClick={() => onNavigate("request")} icon={Plus}>Create a brief</Button>}/>
+    <section className="help-grid">
+      <article className="surface-card help-card"><div className="help-icon"><MessageCircle size={18}/></div><Eyebrow>GET STARTED</Eyebrow><h2>Start with the conversation</h2><p>Use the original client message rather than a summary so important wording and missing details stay visible.</p><button type="button" onClick={() => onNavigate("request")}>Open the brief editor <ArrowRight size={14}/></button></article>
+      <article className="surface-card help-card"><div className="help-icon"><Sparkles size={18}/></div><Eyebrow>REVIEW</Eyebrow><h2>Check every requirement</h2><p>Confirm stated details, resolve unclear items and keep missing information explicit until the client responds.</p><button type="button" onClick={() => onNavigate("projects")}>View your briefs <ArrowRight size={14}/></button></article>
+      <article className="surface-card help-card"><div className="help-icon"><Settings size={18}/></div><Eyebrow>WORKSPACE</Eyebrow><h2>Make it yours</h2><p>Set your profile, workspace name and display preferences in the account settings page.</p><button type="button" onClick={() => onNavigate("settings")}>Open settings <ArrowRight size={14}/></button></article>
+    </section>
+    <section className="help-faqs">
+      <div className="section-head"><div><Eyebrow>COMMON QUESTIONS</Eyebrow><h2>Frequently asked questions</h2></div></div>
+      {faqs.map(([question, answer]) => <details className="surface-card help-faq" key={question}><summary><span>{question}</span><ChevronDown size={16}/></summary><p>{answer}</p></details>)}
+    </section>
+  </>;
 }
 
 function Dashboard({ projects, onCreate, onOpen, onNavigate }) {
@@ -437,13 +639,18 @@ function StatCard({ label, value, note, icon: Icon, trend }) {
 }
 
 function ProjectTable({ projects, onOpen }) {
-  return <div className="table-card"><div className="table-head"><span>PROJECT</span><span>STATUS</span><span>PROGRESS</span><span>UPDATED</span><span/></div>
-    {projects.map((p) => <button className="project-row" key={p.id} onClick={() => onOpen(p)}>
-      <span className="project-name-cell"><span className="project-symbol"><FileText size={16}/></span><span><strong>{p.name}</strong><small>{p.client} <i/> {p.category}</small></span></span>
-      <span><StatusPill status={p.status}/></span>
-      <span className="progress-cell"><span className="progress-track"><i style={{width:`${p.progress}%`}}/></span><small>{p.progress}%</small></span>
-      <span className="updated-cell">{formatProjectDate(p)}</span><ArrowUpRight size={16} className="row-arrow"/>
-    </button>)}
+  return <div className="brief-card-grid">
+    {projects.map((p) => {
+      const status = p.briefStatus === "Ready for Review" ? "Ready for Review" : (p.status === "Completed" ? "Completed" : "Draft");
+      const description = p.briefData?.description?.trim() || p.request?.trim() || "No project description has been added yet.";
+      return <article className="brief-project-card surface-card" key={p.id}>
+        <div className="brief-card-head"><span className="project-symbol"><FileText size={17}/></span><StatusPill status={status}/></div>
+        <h2>{p.name}</h2>
+        <span className="brief-card-client">CLIENT · {p.client && p.client !== "Client not specified" ? p.client : "Not specified"}</span>
+        <p className="brief-card-description">{description}</p>
+        <div className="brief-card-footer"><span>Updated <strong>{formatProjectDate(p)}</strong></span><button type="button" onClick={() => onOpen(p)}>View Brief <ArrowUpRight size={14}/></button></div>
+      </article>;
+    })}
   </div>;
 }
 
@@ -720,7 +927,7 @@ function Questions({ project, questions, setQuestions, addQuestion, onBack, onBr
 
 function ClientPortal({ questions, setQuestions, notify }) {
   const [submitted,setSubmitted] = useState(false);
-  return <div className="client-page"><div className="client-brand"><div className="brand-mark"><CommandMark/></div> brief<span className="brand-light">ready</span></div><div className="client-form surface-card"><Eyebrow dot>CLIENT CLARIFICATION</Eyebrow><h1>A few details to<br/><em>get us aligned.</em></h1><p>Your answers help us confirm the project scope before work begins. It should only take a few minutes.</p>{submitted?<div className="success-state"><div><CheckCheck size={25}/></div><h2>Thanks for the clarity.</h2><p>Your responses have been recorded in this demo. The project team can now review them.</p></div>:<form onSubmit={e=>{e.preventDefault();setSubmitted(true);notify("Demo answers submitted.");}}>{questions.map((q,i)=><label className="client-question" key={q.id}><span>QUESTION {String(i+1).padStart(2,"0")} <i className={`priority-${q.priority.toLowerCase()}`}>{q.priority} PRIORITY</i></span><strong>{q.text}</strong><textarea rows={3} placeholder="Type your answer here..." onChange={e=>setQuestions(old=>old.map(x=>x.id===q.id?{...x,answer:e.target.value}:x))}/></label>)}<Button type="submit" icon={ArrowRight}>Submit answers</Button></form>}<div className="client-privacy"><ShieldCheck size={13}/> Your answers are shared only with the project team.</div></div><div className="client-bottom">POWERED BY BRIEFREADY <span>CLARITY BEFORE YOU CREATE</span></div></div>;
+  return <div className="client-page"><div className="client-brand"><div className="brand-mark"><CommandMark/></div> brief<span className="brand-light">ready</span></div><div className="client-form surface-card"><Eyebrow dot>CLIENT CLARIFICATION</Eyebrow><h1>A few details to<br/><em>get us aligned.</em></h1><p>Your answers help us confirm the project scope before work begins. It should only take a few minutes.</p>{submitted?<div className="success-state"><div><CheckCheck size={25}/></div><h2>Thanks for the clarity.</h2><p>Your responses have been recorded in this demo. The project team can now review them.</p></div>:<form onSubmit={e=>{e.preventDefault();setSubmitted(true);notify("Demo answers submitted.");}}>{questions.map((q,i)=><label className="client-question" key={q.id}><span>QUESTION {String(i+1).padStart(2,"0")} <i className={`priority-${(q.priority || "Normal").toLowerCase()}`}>{q.priority || "Normal"} PRIORITY</i></span><strong>{q.text}</strong><textarea rows={3} placeholder="Type your answer here..." onChange={e=>setQuestions(old=>old.map(x=>x.id===q.id?{...x,answer:e.target.value}:x))}/></label>)}<Button type="submit" icon={ArrowRight}>Submit answers</Button></form>}<div className="client-privacy"><ShieldCheck size={13}/> Your answers are shared only with the project team.</div></div><div className="client-bottom">POWERED BY BRIEFREADY <span>CLARITY BEFORE YOU CREATE</span></div></div>;
 }
 
 function FinalBrief({ project, requirements, questions, deliverables, onUpdate, onBack, onSave }) {
