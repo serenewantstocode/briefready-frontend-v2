@@ -31,7 +31,6 @@ function WorkflowPreview() {
     <article className="entry-preview-card">
       <header className="entry-preview-header">
         <div className="entry-preview-brand"><EntryMark/><span>brief<span className="entry-brand-light">ready</span></span></div>
-        <span className="entry-preview-tag"><i/> WORKFLOW PREVIEW</span>
       </header>
       <div className="entry-preview-intro">
         <span className="entry-kicker">FROM CONVERSATION TO CLARITY</span>
@@ -71,8 +70,7 @@ function LandingPage({ navigate }) {
     <main>
       <section className="entry-hero">
         <div className="entry-hero-copy">
-          <div className="entry-eyebrow"><span className="entry-live-dot"/> CLARITY BEFORE YOU CREATE</div>
-          <h1>Turn client conversations into <em>clear direction.</em></h1>
+          <h1>Turn client conversations into <em>clear directions.</em></h1>
           <p className="entry-hero-description">BriefReady helps you organise requirements, surface open questions and shape a project brief that stays true to what your client said.</p>
           <div className="entry-hero-actions">
             <EntryButton onClick={() => navigate("signup")} icon={ArrowRight}>Create your workspace</EntryButton>
@@ -97,7 +95,7 @@ function LandingPage({ navigate }) {
       </section>
 
     </main>
-    <footer className="entry-footer"><span>BRIEFREADY <i>/</i> CLARITY BEFORE YOU CREATE</span><span>Built for better project conversations <b>✳</b></span></footer>
+    <footer className="entry-footer"><span>BRIEFREADY</span><span>Built for better project conversations <b>✳</b></span></footer>
   </div>;
 }
 
@@ -127,31 +125,27 @@ function AuthPage({ mode, navigate, onAuthenticate }) {
     </header>
     <main className="entry-auth-layout">
       <section className="entry-auth-aside">
-        <span className="entry-eyebrow"><span className="entry-live-dot"/> YOUR NEXT PROJECT STARTS HERE</span>
         <h1>{isSignup ? <>Make space for<br/><em>clearer work.</em></> : <>Good to have<br/><em>you back.</em></>}</h1>
         <p>{isSignup ? "Bring your client conversations, decisions and next steps into one calm workspace." : "Pick up where your conversations become clear, considered project briefs."}</p>
-        <div className="entry-auth-aside-note"><span><Check size={14}/></span><div><strong>Thoughtful by design</strong><small>Original client language stays part of the process.</small></div></div>
       </section>
       <section className="entry-auth-card" aria-labelledby="entry-auth-title">
-        <div className="entry-auth-card-heading">
-          <span className="entry-kicker">{isSignup ? "START YOUR WORKSPACE" : "WELCOME BACK"}</span>
+        <div className={`entry-auth-card-heading${isSignup ? " is-signup" : ""}`}>
+          {!isSignup && <span className="entry-kicker">WELCOME BACK</span>}
           <h2 id="entry-auth-title">{isSignup ? "Create your account" : "Log in to BriefReady"}</h2>
           <p>{isSignup ? "A clearer brief is a good place to begin." : "Your project workspace is ready when you are."}</p>
         </div>
-        <div className="entry-demo-notice" role="note"><Sparkles size={14}/><span><strong>Demo flow</strong> — this prototype does not create or verify an account.</span></div>
         <form className="entry-auth-form" onSubmit={submit}>
           {isSignup && <label>Full name<input type="text" name="name" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" required/></label>}
           <label>Email address<input type="email" name="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required/></label>
           <label>Password<input type="password" name="password" autoComplete={isSignup ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={isSignup ? "Create a password" : "Enter your password"} required minLength={6}/></label>
           {isSignup && <label>Confirm password<input type="password" name="confirm-password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Enter it once more" required minLength={6}/></label>}
           {error && <p className="entry-auth-error" role="alert">{error}</p>}
-          <EntryButton type="submit" onClick={undefined} icon={ArrowRight}>{isSignup ? "Create account · demo" : "Continue · demo"}</EntryButton>
+          <EntryButton type="submit" onClick={undefined} icon={ArrowRight}>{isSignup ? "Create account" : "Continue"}</EntryButton>
         </form>
-        <p className="entry-demo-disclaimer">Demo only: no account is created, and your password is not stored or sent to a backend.</p>
         <div className="entry-auth-switch">{isSignup ? "Already have a workspace?" : "New to BriefReady?"}<button type="button" onClick={() => navigate(isSignup ? "login" : "signup")}>{isSignup ? "Log in" : "Create an account"}</button></div>
       </section>
     </main>
-    <footer className="entry-footer"><span>BRIEFREADY <i>/</i> CLARITY BEFORE YOU CREATE</span><span><CircleHelp size={12}/> Demo prototype</span></footer>
+    <footer className="entry-footer"><span>BRIEFREADY</span></footer>
   </div>;
 }
 
