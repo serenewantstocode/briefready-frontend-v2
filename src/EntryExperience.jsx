@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   ArrowRight, ArrowUpRight, Check, CircleHelp, ClipboardCheck,
-  FileText, MessageCircle, Sparkles
+  MessageCircle, Sparkles
 } from "lucide-react";
 import "./entry.css";
 
@@ -26,7 +26,7 @@ function EntryButton({ children, variant = "primary", onClick, icon: Icon, type 
 }
 
 function WorkflowPreview() {
-  return <div className="entry-preview-wrap" id="preview" aria-label="Illustration of the BriefReady workflow">
+  return <div className="entry-preview-wrap" aria-label="Illustration of the BriefReady workflow">
     <div className="entry-preview-glow" aria-hidden="true"/>
     <article className="entry-preview-card">
       <header className="entry-preview-header">
@@ -48,12 +48,7 @@ function WorkflowPreview() {
         <div className="entry-finding entry-finding-unclear"><span><CircleHelp size={12}/></span><div><strong>Unclear</strong><small>Prepare the next useful question</small></div><i/></div>
         <div className="entry-finding entry-finding-missing"><span><Sparkles size={12}/></span><div><strong>Missing</strong><small>Bring open decisions forward</small></div><i/></div>
       </div>
-      <footer className="entry-preview-footer"><span><FileText size={13}/> A brief that stays grounded in the conversation</span><ArrowUpRight size={14}/></footer>
     </article>
-    <div className="entry-preview-facts" aria-label="Brief preview details">
-      <div className="entry-float-note"><span><ClipboardCheck size={14}/></span><div><strong>Clear the Next Steps</strong><small>Ready to review</small></div></div>
-      <div className="entry-float-note"><span><Check size={13}/></span><div><strong>Source Lead</strong><small>Client words stay connected</small></div></div>
-    </div>
   </div>;
 }
 
@@ -70,12 +65,7 @@ function LandingPage({ navigate }) {
       <EntryBrand onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}/>
       <nav className="entry-nav-links" aria-label="Main navigation">
         <a href="#workflow">How it works</a>
-        <a href="#preview">The workspace</a>
       </nav>
-      <div className="entry-nav-actions">
-        <button className="entry-nav-login" type="button" onClick={() => navigate("login")}>Log in</button>
-        <EntryButton onClick={() => navigate("signup")} icon={ArrowRight}>Get started</EntryButton>
-      </div>
     </header>
 
     <main>
@@ -86,7 +76,6 @@ function LandingPage({ navigate }) {
           <p className="entry-hero-description">BriefReady helps you organise requirements, surface open questions and shape a project brief that stays true to what your client said.</p>
           <div className="entry-hero-actions">
             <EntryButton onClick={() => navigate("signup")} icon={ArrowRight}>Create your workspace</EntryButton>
-            <EntryButton variant="quiet" onClick={() => navigate("login")}>Log in</EntryButton>
           </div>
           <div className="entry-hero-caption"><span className="entry-caption-line"/>A calmer start to every project.</div>
         </div>
@@ -107,10 +96,6 @@ function LandingPage({ navigate }) {
         </div>
       </section>
 
-      <section className="entry-cta">
-        <div><span className="entry-kicker">MAKE ROOM FOR BETTER PROJECTS</span><h2>Start with a clearer brief.</h2></div>
-        <EntryButton onClick={() => navigate("signup")} icon={ArrowRight}>Get started</EntryButton>
-      </section>
     </main>
     <footer className="entry-footer"><span>BRIEFREADY <i>/</i> CLARITY BEFORE YOU CREATE</span><span>Built for better project conversations <b>✳</b></span></footer>
   </div>;
