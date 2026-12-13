@@ -6,13 +6,12 @@ import {
   AlertCircle, ArrowLeft, ArrowRight, ArrowUpRight, Bell,
   Check, CheckCheck, ChevronDown, CircleHelp, ClipboardList,
   FileCheck2, FileText, FolderKanban, LayoutDashboard,
-  LoaderCircle, LogOut, Menu, MessageCircle, MoreHorizontal, PanelLeftClose, PanelLeftOpen,
+  LogOut, Menu, MessageCircle, MoreHorizontal, PanelLeftClose, PanelLeftOpen,
   Plus, Search, Settings, ShieldCheck, Sparkles, X
 } from "lucide-react";
 
 const PROJECTS_STORAGE_KEY = "briefready-projects";
 const SETTINGS_STORAGE_KEY = "briefready-settings";
-const ANALYSIS_API_URL = import.meta.env.VITE_ANALYSIS_API_URL;
 const ANALYSIS_STATUSES = ["Confirmed", "Unclear", "Missing"];
 const BRIEF_FORMAT_OPTIONS = ["Detailed", "Executive summary"];
 const APP_PAGES = new Set([
@@ -27,67 +26,6 @@ function getInitialPage() {
 
 function createProjectId() {
   return globalThis.crypto?.randomUUID?.() || `brief-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function parseAnalysisResponse(payload) {
-  if (!payload || !Array.isArray(payload.findings)) {
-    throw new Error("The analysis response must include a findings array.");
-  }
-
-  const findings = payload.findings.map((finding, index) => {
-    if (
-      !finding ||
-      typeof finding.title !== "string" ||
-      !finding.title.trim() ||
-      typeof finding.explanation !== "string" ||
-      !finding.explanation.trim() ||
-      !ANALYSIS_STATUSES.includes(finding.status) ||
-      (finding.evidence !== undefined && typeof finding.evidence !== "string")
-    ) {
-      throw new Error(`Analysis finding ${index + 1} has an invalid format.`);
-    }
-
-    return {
-      id: finding.id ?? index,
-      title: finding.title,
-      detail: finding.explanation,
-      status: finding.status,
-      evidence: finding.evidence || "",
-    };
-  });
-
-  const readText = (key) => {
-    const value = payload[key];
-    if (value === undefined) return "";
-    if (typeof value !== "string") throw new Error(`Analysis field "${key}" must be a string.`);
-    return value;
-  };
-  const readTextList = (key) => {
-    const value = payload[key];
-    if (value === undefined) return [];
-    if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-      throw new Error(`Analysis field "${key}" must be an array of strings.`);
-    }
-    return value.filter((item) => item.trim());
-  };
-  const readOptionalText = (key) => readText(key);
-
-  return {
-    findings,
-    briefData: {
-      description: readText("projectDescription"),
-      objectives: readTextList("objectives"),
-      scope: readTextList("scopeOfWork"),
-      deliverables: readTextList("deliverables"),
-      timeline: readText("timeline"),
-      budget: readText("budget"),
-      resources: readTextList("resources"),
-      constraints: readTextList("constraints"),
-      targetAudience: readOptionalText("targetAudience"),
-      platform: readOptionalText("platform"),
-      technicalRequirements: readTextList("technicalRequirements"),
-    },
-  };
 }
 
 function getQuestionCategory(finding) {
@@ -131,18 +69,6 @@ function clarificationSelectionSignature(questions) {
   })));
 }
 
-function answeredResponseSignature(questions) {
-  return JSON.stringify(questions
-    .filter((question) => getQuestionStatus(question) === "Answered" && question.answer?.trim())
-    .map(({ id, answer }) => ({ id: String(id), answer }))
-    .sort((left, right) => left.id.localeCompare(right.id)));
-}
-
-function hasUnanalysedAnswers(project, questions) {
-  return Array.isArray(project?.analysis) &&
-    (project.analysisAnswerSignature || "[]") !== answeredResponseSignature(questions);
-}
-
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -171,7 +97,7 @@ function requirementDocumentList(findings, statuses, preferences = {}) {
         <p data-finding-detail>${escapeHtml(finding.detail)}</p>
         ${showSourceQuotes && finding.evidence ? `<blockquote data-finding-evidence>${escapeHtml(finding.evidence)}</blockquote>` : ""}
       </div>`).join("")}</div>`
-    : `<p class="document-muted">No ${statuses.map((status) => status.toLowerCase()).join(" or ")} requirements were returned by the analysis.</p>`;
+    : `<p class="document-muted">No saved ${statuses.map((status) => status.toLowerCase()).join(" or ")} requirements.</p>`;
 }
 
 function questionDocumentList(questions, { includeAnswers = false, includeCustom = true } = {}) {
@@ -185,7 +111,7 @@ function questionDocumentList(questions, { includeAnswers = false, includeCustom
         ${includeAnswers ? `<p><strong>Response status:</strong> <span data-question-status>${escapeHtml(getQuestionStatus(question))}</span></p>
         <p><strong>Client answer:</strong></p><p data-question-answer>${escapeHtml(question.answer || "No client response recorded yet.")}</p>` : ""}
       </div>`).join("")}</div>`
-    : `<p class="document-muted">No clarification questions were generated from the available analysis.</p>`;
+    : `<p class="document-muted">No clarification questions are saved.</p>`;
 }
 
 function getConfirmedAnalysisValue(requirements, pattern) {
@@ -204,7 +130,7 @@ function getUnclearAnalysisEvidence(requirements, pattern) {
 
 function missingBriefFields(briefData, requirements, questions = []) {
   const missing = [];
-  if (!briefData.description?.trim()) missing.push("A project overview has not been returned by the analysis.");
+  if (!briefData.description?.trim()) missing.push("A project overview has not been filled in.");
   if (!briefData.objectives?.length) missing.push("Project objectives have not been provided or confirmed.");
   if (!briefData.scope?.length && !requirements.some((finding) => finding.status === "Confirmed")) missing.push("Scope of work has not been provided or confirmed.");
   if (!briefData.deliverables?.length) missing.push("Expected deliverables have not been provided or confirmed.");
@@ -259,7 +185,7 @@ function updatedRequirementList(requirements, questions, preferences = {}) {
         <strong><span data-finding-title>${escapeHtml(finding.title)}</span> ${preferences.showRequirementStatuses !== false ? `<span class="document-status" data-finding-status>${questions.some((question) => question.sourceFindingId === finding.id && hasQuestionAnswer(question)) ? "Response received · unverified" : `Still ${escapeHtml(finding.status)}`}</span>` : ""}</strong>
         <p data-finding-detail>${escapeHtml(finding.detail)}</p><div data-live-responses>${updatedRequirementResponses(finding, questions)}</div>
       </div>`).join("")}</div>`
-    : `<p class="document-muted">No unclear or missing requirements were returned by the initial analysis.</p>`;
+    : `<p class="document-muted">No unclear or missing requirements are saved.</p>`;
 }
 
 function pendingClarificationList(questions) {
@@ -283,19 +209,19 @@ function createInitialDraftHtml(project, requirements, questions, deliverables, 
       <div class="document-rule"></div>
       <h2>Project Information</h2><table><tbody><tr><th>Client</th><td data-project-field="client">${escapeHtml(project?.client || "Not provided")}</td></tr><tr><th>Date</th><td>${escapeHtml(date)}</td></tr></tbody></table>
       <h2>Original Client Message</h2><p class="document-source">${escapeHtml(project?.request || "No original client message is available.")}</p>
-      <h2>Project Overview</h2><p data-document-field="overview">${escapeHtml(data.description?.trim() || "No project overview was returned by the available analysis.")}</p>
+      <h2>Project Overview</h2><p data-document-field="overview">${escapeHtml(data.description?.trim() || "Add a project overview.")}</p>
       <h2>Confirmed Requirements</h2>${requirementDocumentList(requirements, ["Confirmed"], preferences)}
     </div>
     <div class="initial-draft-page initial-draft-page-two">
       <h2>Unclear Requirements</h2>${requirementDocumentList(requirements, ["Unclear"], preferences)}
       <h2>Missing Information</h2>${requirementDocumentList(requirements, ["Missing"], preferences)}
-      <h2>Project Objectives</h2>${initialDraftList("objectives", data.objectives || [], "No objectives were returned by the available analysis.")}
-      <h2>Scope of Work</h2>${scope.length ? `<ul data-document-list="scope">${scope.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : `<ul data-document-list="scope"></ul><p class="document-muted">No scope items were returned by the available analysis.</p>`}
-      <h2>Expected Deliverables</h2>${deliverables.length ? `<ul class="document-checklist" data-document-list="deliverables">${deliverables.map((item) => `<li data-deliverable-id="${escapeHtml(item.id)}" data-deliverable-source="${escapeHtml(item.source || "custom")}"><input type="checkbox"${item.completed ? " checked" : ""}> <span data-deliverable-title>${escapeHtml(item.title || "Add a deliverable")}</span></li>`).join("")}</ul>` : `<ul class="document-checklist" data-document-list="deliverables"></ul><p class="document-muted">No deliverables were returned by the available analysis.</p>`}
+      <h2>Project Objectives</h2>${initialDraftList("objectives", data.objectives || [], "Add project objectives.")}
+      <h2>Scope of Work</h2>${scope.length ? `<ul data-document-list="scope">${scope.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : `<ul data-document-list="scope"></ul><p class="document-muted">Add scope items.</p>`}
+      <h2>Expected Deliverables</h2>${deliverables.length ? `<ul class="document-checklist" data-document-list="deliverables">${deliverables.map((item) => `<li data-deliverable-id="${escapeHtml(item.id)}" data-deliverable-source="${escapeHtml(item.source || "custom")}"><input type="checkbox"${item.completed ? " checked" : ""}> <span data-deliverable-title>${escapeHtml(item.title || "Add a deliverable")}</span></li>`).join("")}</ul>` : `<ul class="document-checklist" data-document-list="deliverables"></ul><p class="document-muted">Add deliverables.</p>`}
       <h2>Audience and Platform</h2><table><tbody><tr><th>Target audience</th><td data-document-field="targetAudience">${escapeHtml(data.targetAudience?.trim() || "Not provided — to be confirmed.")}</td></tr><tr><th>Platform</th><td data-document-field="platform">${escapeHtml(data.platform?.trim() || "Not provided — to be confirmed.")}</td></tr></tbody></table>
-      <h2>Technical Requirements</h2>${initialDraftList("technicalRequirements", data.technicalRequirements || [], "No technical requirements were returned by the available analysis.")}
-      <h2>Constraints</h2>${initialDraftList("constraints", data.constraints || [], "No constraints were returned by the available analysis.")}
-      <h2>Resources</h2>${initialDraftList("resources", data.resources || [], "No resources were returned by the available analysis.")}
+      <h2>Technical Requirements</h2>${initialDraftList("technicalRequirements", data.technicalRequirements || [], "Add technical requirements.")}
+      <h2>Constraints</h2>${initialDraftList("constraints", data.constraints || [], "Add constraints.")}
+      <h2>Resources</h2>${initialDraftList("resources", data.resources || [], "Add resources.")}
       <h2>Timeline and Milestones</h2><p data-document-field="timeline">${escapeHtml(timeline || (unclearTimeline ? `Needs clarification: ${unclearTimeline}` : "Not provided — to be confirmed."))}</p>
       <h2>Budget and Commercial Details</h2><p data-document-field="budget">${escapeHtml(budget || "Not provided — to be confirmed.")}</p>
       <h2>Clarification Questions</h2>${questionDocumentList(questions, { includeAnswers: false })}
@@ -384,7 +310,7 @@ function createFinalDraftHtml(project, requirements, questions, deliverables, pr
   return `<header class="document-top"><div class="document-brand">BRIEF<span>READY</span></div><span>FINAL PROJECT BRIEF</span></header>
     <h1>${escapeHtml(projectName)}</h1>
     <h2>Project Information</h2>${projectInformation}
-    <h3>Project Overview</h3><p>${escapeHtml(data.overview?.trim() || data.description?.trim() || "No project overview was returned by the available analysis.")}</p>
+    <h3>Project Overview</h3><p>${escapeHtml(data.overview?.trim() || data.description?.trim() || "Add a project overview.")}</p>
     <h2>Original Client Message</h2><p class="document-source">${escapeHtml(project?.request || "No original client message is available.")}</p>
     <h2>Requirement Analysis</h2>${requirementsHtml}
     <h2>Clarification Questions</h2>${clarificationHtml}`;
@@ -663,8 +589,6 @@ function App() {
   const [projectName, setProjectName] = useState("");
   const [clientName, setClientName] = useState("");
   const [toast, setToast] = useState("");
-  const [reanalyzing, setReanalyzing] = useState(false);
-  const [reanalyzeError, setReanalyzeError] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [filter, setFilter] = useState("All");
 
@@ -866,7 +790,7 @@ function App() {
       id: createProjectId(), name: projectName.trim(), client: clientName.trim() || "New client",
       status: "Draft", updated: "Just now", createdAt: now, updatedAt: now,
       progress: 0, category: "New project", request, analysis: null, briefData: null,
-      deliverables: [], questions: [], analysisStatus: "pending", briefStatus: "Draft",
+      deliverables: [], questions: [], briefStatus: "Draft",
     };
     if (!project.name) return;
     setProjects((old) => [project, ...old]);
@@ -897,7 +821,7 @@ function App() {
     navigate(targetPage);
   };
 
-  const startAnalysis = (event) => {
+  const saveClientRequest = (event) => {
     event.preventDefault();
     if (!request.trim()) {
       notify("Add the client’s message before reviewing requirements.");
@@ -909,7 +833,7 @@ function App() {
     }
     const now = new Date().toISOString();
     const project = activeProject
-      ? { ...activeProject, name: projectName.trim(), client: clientName.trim() || "Client not specified", request, analysis: null, briefData: null, initialDraft: null, finalDraft: null, deliverables: (activeProject.deliverables || []).filter((item) => item.source !== "analysis"), analysisStatus: "pending", briefStatus: "Draft", updated: "Just now", updatedAt: now }
+      ? { ...activeProject, name: projectName.trim(), client: clientName.trim() || "Client not specified", request, analysis: null, briefData: null, initialDraft: null, finalDraft: null, deliverables: (activeProject.deliverables || []).filter((item) => item.source !== "analysis"), briefStatus: "Draft", updated: "Just now", updatedAt: now }
       : {
           id: createProjectId(),
           name: projectName.trim() || "Untitled brief",
@@ -927,7 +851,6 @@ function App() {
           finalDraft: null,
           deliverables: [],
           questions: [],
-          analysisStatus: "pending",
           briefStatus: "Draft",
         };
     setActiveProject(project);
@@ -936,113 +859,14 @@ function App() {
     navigate("analysis");
   };
 
-  const saveAnalysisResult = useCallback((projectId, findings, briefData) => {
-    if (projectId === null || projectId === undefined) return;
-    const updateProject = (project) => {
-      if (project?.id !== projectId) return project;
-      const currentDeliverables = Array.isArray(project.deliverables) ? project.deliverables : [];
-      const previousGenerated = new Map(currentDeliverables.filter((item) => item.source === "analysis").map((item) => [item.title, item]));
-      const generatedDeliverables = briefData.deliverables.map((title, index) => {
-        const previous = previousGenerated.get(title);
-        return { id: previous?.id || `analysis-deliverable-${index}`, title, completed: previous?.completed || false, source: "analysis" };
-      });
-      const customDeliverables = currentDeliverables.filter((item) => item.source !== "analysis");
-      return {
-        ...project,
-        analysis: findings,
-        briefData,
-        analysisUpdatedAt: new Date().toISOString(),
-        analysisAnswerSignature: "[]",
-        deliverables: [...generatedDeliverables, ...customDeliverables],
-        analysisStatus: "complete",
-      };
-    };
-    setActiveProject(updateProject);
-    setProjects((old) => old.map(updateProject));
-    setQuestions((old) => {
-      const previous = new Map(old.filter((question) => question.source === "analysis").map((question) => [question.sourceFindingId, question]));
-      const customQuestions = old
-        .filter((question) => question.source !== "analysis")
-        .map((question) => ({ ...question, source: "custom" }));
-      const generatedQuestions = questionsFromFindings(findings).map((question) => {
-        const saved = previous.get(question.sourceFindingId);
-        return saved ? {
-          ...question, text: saved.text, category: saved.category, answer: saved.answer,
-          responseStatus: saved.responseStatus, needsFurtherClarification: Boolean(saved.needsFurtherClarification), rationale: saved.rationale, sent: saved.sent,
-        } : question;
-      });
-      return [...generatedQuestions, ...customQuestions];
-    });
-  }, []);
-
   const updateBriefProject = useCallback((projectId, changes) => {
     if (projectId === null || projectId === undefined) return;
     setActiveProject((project) => project?.id === projectId ? { ...project, ...changes } : project);
     setProjects((old) => old.map((project) => project.id === projectId ? { ...project, ...changes } : project));
   }, []);
 
-  const reanalyzeWithAnswers = async () => {
-    if (!activeProject || reanalyzing) return;
-    if (!ANALYSIS_API_URL) {
-      setReanalyzeError("The analysis API URL is not configured for this app.");
-      return;
-    }
-    const projectId = activeProject.id;
-    setReanalyzing(true);
-    setReanalyzeError("");
-    try {
-      const response = await fetch(ANALYSIS_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectName: activeProject.name,
-          clientName: activeProject.client || "",
-          message: activeProject.request,
-          existingFindings: (activeProject.analysis || []).map(({ title, detail, status, evidence }) => ({ title, explanation: detail, status, evidence })),
-          clarificationAnswers: questions
-            .filter((question) => getQuestionStatus(question) === "Answered" && question.answer?.trim())
-            .map(({ id, text, category, answer }) => ({ id, question: text, category, answer })),
-        }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.detail || `Analysis failed (${response.status}).`);
-      const parsed = parseAnalysisResponse(payload);
-      const currentAnswerSignature = answeredResponseSignature(questions);
-      const update = (project) => project?.id === projectId ? {
-        ...project,
-        analysis: parsed.findings,
-        briefData: parsed.briefData,
-        analysisStatus: "complete",
-        analysisUpdatedAt: new Date().toISOString(),
-        analysisAnswerSignature: currentAnswerSignature,
-        finalDraft: null,
-        updatedAt: new Date().toISOString(),
-      } : project;
-      setActiveProject(update);
-      setProjects((old) => old.map(update));
-      setQuestions((old) => {
-        const previousByFinding = new Map(old.filter((question) => question.source === "analysis").map((question) => [question.sourceFindingId, question]));
-        const generated = questionsFromFindings(parsed.findings).map((question) => {
-          const previous = previousByFinding.get(question.sourceFindingId);
-          return previous ? { ...question, text: previous.text, category: previous.category, answer: previous.answer, responseStatus: previous.responseStatus, needsFurtherClarification: Boolean(previous.needsFurtherClarification), sent: previous.sent } : question;
-        });
-        const generatedIds = new Set(generated.map((question) => String(question.id)));
-        const resolvedQuestions = old.filter((question) => question.source === "analysis" && !generatedIds.has(String(question.id)));
-        return [...generated, ...resolvedQuestions, ...old.filter((question) => question.source === "custom")];
-      });
-      notify("Analysis updated using the original message and recorded client answers.");
-    } catch (error) {
-      setReanalyzeError(error.message || "The updated analysis could not be completed.");
-    } finally {
-      setReanalyzing(false);
-    }
-  };
-
   const generateInitialDraft = () => {
-    if (!activeProject || !Array.isArray(activeProject.analysis)) {
-      notify("Complete the requirement analysis before generating the initial draft.");
-      return;
-    }
+    if (!activeProject) return;
     const savedDraft = {
       ...(activeProject.initialDraft || {
         data: createInitialDraftData(activeProject, requirements, deliverables),
@@ -1056,10 +880,6 @@ function App() {
 
   const openFinalBrief = () => {
     if (!activeProject) return;
-    if (hasUnanalysedAnswers(activeProject, questions)) {
-      notify("Reanalyse the requirements with the latest client answers before generating the Final Brief.");
-      return;
-    }
     if (!activeProject.initialDraft?.html) {
       notify("Generate and save the initial draft before creating the final project brief.");
       navigate("analysis");
@@ -1130,12 +950,6 @@ function App() {
       setQuestions(updatedQuestions);
     }
   };
-
-  const saveAnalysisStatus = useCallback((projectId, status) => {
-    if (projectId === null || projectId === undefined) return;
-    setActiveProject((project) => project?.id === projectId ? { ...project, analysisStatus: status } : project);
-    setProjects((old) => old.map((project) => project.id === projectId ? { ...project, analysisStatus: status } : project));
-  }, []);
 
   const saveBrief = (projectId) => {
     setProjects((old) => old.map((project) => project.id === projectId
@@ -1334,11 +1148,11 @@ function App() {
           {page === "dashboard" && <Dashboard onCreate={beginNewBrief}/>}
           {page === "projects" && <Projects projects={projects} onCreate={beginNewBrief} onOpen={openProject}/>}
           {page === "create" && <CreateProject onSubmit={createProject} name={projectName} setName={setProjectName} client={clientName} setClient={setClientName} onCancel={() => navigate("dashboard")}/>}
-          {page === "request" && <RequestPage request={request} setRequest={setRequest} name={projectName} setName={setProjectName} client={clientName} setClient={setClientName} onAnalyze={startAnalysis} onBack={() => navigate("dashboard")}/>}
+          {page === "request" && <RequestPage request={request} setRequest={setRequest} name={projectName} setName={setProjectName} client={clientName} setClient={setClientName} onSaveRequest={saveClientRequest} onBack={() => navigate("dashboard")}/>}
           {page === "overview" && <ProjectOverview project={activeProject} requirements={requirements} questionCount={questions.length} onAnalyze={() => navigate("analysis")} onQuestions={() => navigate(activeProject?.initialDraft?.html ? "questions" : "analysis")} onBrief={openFinalBrief}/>}
-          {page === "analysis" && <AnalysisResults project={activeProject} onBack={() => navigate("request")} onInitialDraft={generateInitialDraft} onAnalysisResult={saveAnalysisResult} onAnalysisStatus={saveAnalysisStatus} onRequirementUpdate={saveRequirementReview}/>}
+          {page === "analysis" && <AnalysisResults project={activeProject} onBack={() => navigate("request")} onInitialDraft={generateInitialDraft} onRequirementUpdate={saveRequirementReview}/>}
           {page === "initialDraft" && <InitialDraft project={activeProject} onSave={(html) => saveEditableDocument("initialDraft", html)} onBack={() => navigate("analysis")} onQuestions={() => navigate("questions")}/>}
-          {page === "questions" && <Questions project={activeProject} questions={questions} setQuestions={setQuestions} addQuestion={addQuestion} focusQuestionId={focusQuestionId} onReanalyze={reanalyzeWithAnswers} reanalyzing={reanalyzing} reanalyzeError={reanalyzeError} onBack={() => navigate(activeProject?.initialDraft ? "initialDraft" : "analysis")} onBrief={openFinalBrief}/>}
+          {page === "questions" && <Questions project={activeProject} questions={questions} setQuestions={setQuestions} addQuestion={addQuestion} focusQuestionId={focusQuestionId} onBack={() => navigate(activeProject?.initialDraft ? "initialDraft" : "analysis")} onBrief={openFinalBrief}/>}
           {page === "client" && <ClientPortal questions={questions} setQuestions={setQuestions} notify={notify}/>}
           {page === "brief" && <FinalBrief project={activeProject} requirements={activeProject?.initialDraft?.data?.requirements || requirements} questions={questions} deliverables={activeProject?.initialDraft?.data?.deliverables || deliverables} onDocumentSave={(html) => saveEditableDocument("finalDraft", html)} onBack={() => navigate("questions")} onSave={() => saveBrief(activeProject?.id)}/>}
           {page === "settings" && <SettingsPage settings={settings} setSettings={setSettings} notify={notify}/>}
@@ -1446,8 +1260,8 @@ function SettingsPage({ settings, setSettings, notify }) {
 function HelpCenter({ onNavigate }) {
   const faqs = [
     ["How do I create my first brief?", "Open Create New Brief, name the project and paste the original client message. BriefReady keeps that message attached to the brief."],
-    ["What does the analysis show?", "Analysis separates stated requirements from unclear or missing details. It uses only the project message and configured analysis service."],
-    ["How do clarification questions work?", "Review generated questions, edit or add your own, then record the client's answers. Answered questions help determine whether a brief is ready."],
+    ["What does the analysis show?", "The frontend does not analyze new requests. It can display and edit findings already saved with a brief; new project details must be entered manually."],
+    ["How do clarification questions work?", "Review questions saved with existing findings, add your own questions, and record the client's answers. Answers are stored in this browser."],
     ["Where are projects stored?", "Projects and supported preferences are saved locally in this browser. Clearing browser data removes them."],
   ];
   return <>
@@ -1529,13 +1343,13 @@ function CreateProject({ onSubmit, name, setName, client, setClient, onCancel })
   </div>;
 }
 
-function RequestPage({ request, setRequest, name, setName, client, setClient, onAnalyze, onBack }) {
+function RequestPage({ request, setRequest, name, setName, client, setClient, onSaveRequest, onBack }) {
   const characters = request.length;
 
   return <div className="form-page brief-form-page">
     <button className="back-link" onClick={onBack}><ArrowLeft size={15}/> Back to workspace</button>
-    <PageHeading title="Create a New Brief" description="Turn your client's message into a clear, structured project brief."/>
-    <form className="new-brief-form" onSubmit={onAnalyze}>
+    <PageHeading title="Create a New Brief" description="Save your client's message and build the brief from details entered in this frontend."/>
+    <form className="new-brief-form" onSubmit={onSaveRequest}>
       <section className="surface-card brief-details-card">
         <div className="form-section-title"><span className="number-chip">01</span><div><strong>Project details</strong><small>Give this client request a name.</small></div></div>
         <div className="request-meta-grid">
@@ -1550,91 +1364,27 @@ function RequestPage({ request, setRequest, name, setName, client, setClient, on
         <label className="request-label" htmlFor="client-request">Client message <span className="required">*</span></label>
         <textarea id="client-request" required value={request} onChange={e=>setRequest(e.target.value)} placeholder="Paste your client's message here... Include all the details they shared, even if they're unclear or incomplete." rows={12} aria-describedby="request-help request-count"/>
         <div className="editor-footer" id="request-count"><span>{characters.toLocaleString()} characters</span><span>{request.trim().split(/\s+/).filter(Boolean).length} words</span></div>
-        <p className="request-help" id="request-help">Don't worry about organising the message. BriefReady will identify the important details for you.</p>
+        <p className="request-help" id="request-help">The original message is saved on this device. Brief details can be added or edited manually in the initial draft.</p>
         <div className="brief-submit-row">
           <span className="submit-hint"><ShieldCheck size={14}/> Your original message stays attached to this brief.</span>
-          <Button type="submit" icon={Sparkles} disabled={!request.trim()}>Analyse Request</Button>
+          <Button type="submit" icon={FileText} disabled={!request.trim()}>Save Client Request</Button>
         </div>
       </section>
     </form>
   </div>;
 }
 
-function AnalysisResults({ project, onBack, onInitialDraft, onAnalysisResult, onAnalysisStatus, onRequirementUpdate }) {
-  const [attempt, setAttempt] = useState(0);
-  const [analysis, setAnalysis] = useState(() => Array.isArray(project?.analysis)
-    ? { status: "complete", findings: project.analysis }
-    : { status: "pending", findings: [] });
-
-  useEffect(() => {
-    let cancelled = false;
-    const controller = new AbortController();
-    const updateStatus = (next) => {
-      setAnalysis(next);
-      onAnalysisStatus(project?.id, next.status);
-    };
-
-    if (!project?.request?.trim()) {
-      updateStatus({ status: "empty", findings: [] });
-    } else if (Array.isArray(project.analysis)) {
-      setAnalysis({ status: "complete", findings: project.analysis });
-    } else if (!ANALYSIS_API_URL) {
-      updateStatus({ status: "pending", findings: [] });
-    } else {
-      updateStatus({ status: "loading", findings: [] });
-      fetch(ANALYSIS_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectName: project.name,
-          clientName: project.client,
-          message: project.request,
-        }),
-        signal: controller.signal,
-      })
-        .then(async (response) => {
-          let payload;
-          try {
-            payload = await response.json();
-          } catch {
-            if (!response.ok) throw new Error(`Analysis request failed with status ${response.status}.`);
-            throw new Error("The analysis service returned invalid JSON.");
-          }
-          if (!response.ok) {
-            const detail = payload && typeof payload.detail === "string"
-              ? payload.detail
-              : `Analysis request failed with status ${response.status}.`;
-            throw new Error(detail);
-          }
-          return payload;
-        })
-        .then(parseAnalysisResponse)
-        .then(({ findings, briefData }) => {
-          if (cancelled) return;
-          setAnalysis({ status: "complete", findings });
-          onAnalysisResult(project.id, findings, briefData);
-        })
-        .catch((error) => {
-          if (cancelled || error.name === "AbortError") return;
-          updateStatus({ status: "error", findings: [], message: error.message || "The analysis request failed." });
-        });
-    }
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [attempt, onAnalysisResult, onAnalysisStatus, project?.analysis, project?.client, project?.id, project?.name, project?.request]);
-
-  const counts = ANALYSIS_STATUSES.map((status) => ({
-    status,
-    count: analysis.findings.filter((finding) => finding.status === status).length,
+function AnalysisResults({ project, onBack, onInitialDraft, onRequirementUpdate }) {
+  const hasSavedAnalysis = Array.isArray(project?.analysis);
+  const status = hasSavedAnalysis ? "complete" : project?.request?.trim() ? "unavailable" : "empty";
+  const findings = hasSavedAnalysis ? project.analysis : [];
+  const counts = ANALYSIS_STATUSES.map((requirementStatus) => ({
+    status: requirementStatus,
+    count: findings.filter((finding) => finding.status === requirementStatus).length,
   }));
   const statusLabels = {
-    complete: "Analysis Complete",
-    loading: "Analysing Request",
-    pending: "Analysis Pending",
-    error: "Analysis Error",
+    complete: "Saved Analysis",
+    unavailable: "Analysis Not Connected",
     empty: "Request Unavailable",
   };
 
@@ -1642,37 +1392,37 @@ function AnalysisResults({ project, onBack, onInitialDraft, onAnalysisResult, on
     <PageHeading
       eyebrow="REVIEW REQUIREMENTS"
       title="Review Requirements"
-      description="Here's what we understood from your client's request."
-      action={<span className={`analysis-status status-${analysis.status}`}><i/>{statusLabels[analysis.status]}</span>}
+      description={hasSavedAnalysis
+        ? "Review the requirement findings already saved with this brief."
+        : "Your original request is saved locally. Automatic requirement analysis is not connected in this frontend."}
+      action={<span className={`analysis-status status-${status}`}><i/>{statusLabels[status]}</span>}
     />
     <div className="analysis-project-name"><span>PROJECT</span><strong>{project?.name || "Untitled brief"}</strong></div>
-    <div className={`review-summary analysis-summary${analysis.status === "complete" ? " is-complete" : ""}`}>
-      {counts.map(({ status, count }) => <div className={`review-count count-${status.toLowerCase()}`} key={status}>
-        <span>{status}</span><strong>{analysis.status === "complete" ? String(count).padStart(2, "0") : "—"}</strong>
+    <div className={`review-summary analysis-summary${hasSavedAnalysis ? " is-complete" : ""}`}>
+      {counts.map(({ status: requirementStatus, count }) => <div className={`review-count count-${requirementStatus.toLowerCase()}`} key={requirementStatus}>
+        <span>{requirementStatus}</span><strong>{hasSavedAnalysis ? String(count).padStart(2, "0") : "—"}</strong>
       </div>)}
     </div>
     <section className="analysis-breakdown">
       <div className="section-head"><div><Eyebrow>ANALYSIS</Eyebrow><h2>Requirement Breakdown</h2></div></div>
-      {analysis.status === "complete" && analysis.findings.length > 0 && <div className="review-list">
-        {analysis.findings.map((finding, index) => <article className="requirement-card surface-card" key={finding.id}>
+      {hasSavedAnalysis && findings.length > 0 && <div className="review-list">
+        {findings.map((finding, index) => <article className="requirement-card surface-card" key={finding.id}>
           <div className="requirement-index">{String(index + 1).padStart(2, "0")}</div>
           <div className="requirement-content">
-            <div className="requirement-title-row"><h3>{finding.title}</h3><select className="finding-status-select" aria-label={`Status for ${finding.title}`} value={finding.status} onChange={(event) => onRequirementUpdate(project.id, finding.id, { status: event.target.value })}>{ANALYSIS_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></div>
+            <div className="requirement-title-row"><h3>{finding.title}</h3><select className="finding-status-select" aria-label={`Status for ${finding.title}`} value={finding.status} onChange={(event) => onRequirementUpdate(project.id, finding.id, { status: event.target.value })}>{ANALYSIS_STATUSES.map((requirementStatus) => <option key={requirementStatus}>{requirementStatus}</option>)}</select></div>
             <p>{finding.detail}</p>
             <div className="source-quote"><span>ORIGINAL MESSAGE EVIDENCE</span>
               {finding.evidence
                 ? <blockquote>{finding.evidence}</blockquote>
-                : <p className="missing-evidence">{finding.status === "Missing" ? "No supporting phrase — this detail was not provided in the message." : "The analysis did not return a supporting message excerpt."}</p>}
+                : <p className="missing-evidence">{finding.status === "Missing" ? "No supporting phrase — this detail was not provided in the message." : "No supporting message excerpt was saved."}</p>}
             </div>
             <label className="finding-reviewed"><input type="checkbox" checked={Boolean(finding.reviewed)} onChange={(event) => onRequirementUpdate(project.id, finding.id, { reviewed: event.target.checked })}/> Mark this requirement reviewed</label>
           </div>
         </article>)}
       </div>}
-      {analysis.status === "complete" && analysis.findings.length === 0 && <div className="surface-card analysis-state-card analysis-empty-state"><FileText size={18}/><div><strong>No requirements were returned.</strong><p>The analysis completed without extracting any findings from this request.</p></div></div>}
-      {analysis.status === "pending" && <div className="surface-card analysis-state-card"><Sparkles size={18}/><div><strong>Analysis is pending.</strong><p>The analysis service isn't configured, so no findings are displayed. Your original request remains available below.</p></div></div>}
-      {analysis.status === "loading" && <div className="surface-card analysis-state-card" role="status"><LoaderCircle size={18} className="analysis-spinner"/><div><strong>Analysing your client's request…</strong><p>We're checking the message for specified, unclear and missing details.</p><span className="analysis-typing-indicator" aria-hidden="true"><i/><i/><i/></span></div></div>}
-      {analysis.status === "error" && <div className="surface-card analysis-state-card analysis-error-state" role="alert"><AlertCircle size={18}/><div><strong>We couldn't analyse this request.</strong><p>{analysis.message}</p><button className="analysis-retry" type="button" onClick={() => setAttempt((value) => value + 1)}>Try again</button></div></div>}
-      {analysis.status === "empty" && <div className="surface-card analysis-state-card analysis-error-state" role="alert"><AlertCircle size={18}/><div><strong>No client request is available.</strong><p>Go back and add the original client message before viewing analysis results.</p></div></div>}
+      {hasSavedAnalysis && findings.length === 0 && <div className="surface-card analysis-state-card analysis-empty-state"><FileText size={18}/><div><strong>No requirements were saved.</strong><p>This brief has a saved analysis with no findings.</p></div></div>}
+      {status === "unavailable" && <div className="surface-card analysis-state-card"><Sparkles size={18}/><div><strong>Requirement analysis isn't connected.</strong><p>This frontend does not send the request to a backend or generate findings automatically. You can keep and edit the original request here.</p></div></div>}
+      {status === "empty" && <div className="surface-card analysis-state-card analysis-error-state" role="alert"><AlertCircle size={18}/><div><strong>No client request is available.</strong><p>Go back and add the original client message before reviewing this brief.</p></div></div>}
     </section>
     <details className="surface-card analysis-original-card">
       <summary><span><FileText size={16}/> Original Client Message</span><ChevronDown size={15} className="original-message-chevron"/></summary>
@@ -1680,13 +1430,12 @@ function AnalysisResults({ project, onBack, onInitialDraft, onAnalysisResult, on
     </details>
     <div className="analysis-actions">
       <Button variant="outline" onClick={onBack} icon={ArrowLeft}>Back to Edit Request</Button>
-      <Button onClick={onInitialDraft} icon={FileText} disabled={analysis.status !== "complete"}>
+      <Button onClick={onInitialDraft} icon={FileText}>
         {project?.initialDraft ? "Open Initial Draft" : "Generate Initial Draft"}
       </Button>
     </div>
   </>;
 }
-
 function ProjectOverview({ project, requirements, questionCount, onAnalyze, onQuestions, onBrief }) {
   const progress = requirements.length
     ? Math.round((requirements.filter((item) => item.reviewed).length / requirements.length) * 100)
@@ -1770,10 +1519,10 @@ function InitialDraft({ project, onSave, onBack, onQuestions }) {
     <PageHeading
       eyebrow="STAGE 01 / INITIAL DRAFT"
       title="Initial Project Draft"
-      description="An editable A4 draft from the original client message and completed requirement analysis. Clarification questions are included without client answers."
+      description="An editable A4 draft from the original message, saved analysis if available, and details entered here."
       action={<span className="brief-status-indicator"><i/>Saved on this device</span>}
     />
-    {draftHtml ? <EditableDocument key={project?.id || "initial-draft"} html={draftHtml} onSave={onSave} ariaLabel="Editable initial project draft" documentClass="initial-draft-document"/> : <div className="surface-card analysis-state-card"><AlertCircle size={18}/><div><strong>No initial draft has been generated.</strong><p>Complete the requirement analysis, then generate the draft from Review Requirements.</p></div></div>}
+    {draftHtml ? <EditableDocument key={project?.id || "initial-draft"} html={draftHtml} onSave={onSave} ariaLabel="Editable initial project draft" documentClass="initial-draft-document"/> : <div className="surface-card analysis-state-card"><AlertCircle size={18}/><div><strong>No initial draft has been generated.</strong><p>Create the draft from Review Requirements. You can complete its fields manually.</p></div></div>}
     <div className="document-actions">
       <Button variant="outline" onClick={() => window.print()} icon={FileText}>Export A4 PDF</Button>
       <Button onClick={onQuestions} icon={ArrowRight}>Continue to Clarification Questions</Button>
@@ -1783,7 +1532,7 @@ function InitialDraft({ project, onSave, onBack, onQuestions }) {
 
 const QUESTION_CATEGORIES = ["Timeline", "Budget", "Design", "Functionality", "Content", "Technical Requirements"];
 
-function Questions({ project, questions, setQuestions, addQuestion, focusQuestionId, onReanalyze, reanalyzing, reanalyzeError, onBack, onBrief }) {
+function Questions({ project, questions, setQuestions, addQuestion, focusQuestionId, onBack, onBrief }) {
   const answeredCount = questions.filter((question) => getQuestionStatus(question) === "Answered").length;
   const pendingCount = questions.filter((question) => getQuestionStatus(question) === "Pending").length;
   const furtherClarificationCount = questions.filter((question) => question.needsFurtherClarification).length;
@@ -1797,8 +1546,6 @@ function Questions({ project, questions, setQuestions, addQuestion, focusQuestio
       return updated;
     }));
   };
-  const hasAnsweredResponses = questions.some((question) => getQuestionStatus(question) === "Answered" && question.answer?.trim());
-  const answersNeedAnalysis = hasUnanalysedAnswers(project, questions);
 
   useEffect(() => {
     if (!focusQuestionId) return;
@@ -1831,10 +1578,7 @@ function Questions({ project, questions, setQuestions, addQuestion, focusQuestio
         <div><Eyebrow>CLIENT FOLLOW-UP</Eyebrow><h2>Questions to Ask Your Client</h2></div>
         <Button onClick={addQuestion} icon={Plus}>Add Custom Question</Button>
       </div>
-      {!analysisReady && project?.analysisStatus === "loading" && <div className="question-state-card surface-card" role="status"><LoaderCircle className="analysis-spinner" size={17}/><span>Analysis is still running. Generated questions will appear when it completes.</span></div>}
-      {!analysisReady && project?.analysisStatus === "error" && <div className="question-state-card question-state-error surface-card" role="alert"><AlertCircle size={17}/><span>Analysis failed, so no generated questions are available. You can add custom questions or go back to retry.</span></div>}
-      {!analysisReady && project?.analysisStatus === "empty" && <div className="question-state-card question-state-error surface-card" role="alert"><AlertCircle size={17}/><span>No original client request is available, so no generated questions can be created.</span></div>}
-      {!analysisReady && !["loading", "error", "empty"].includes(project?.analysisStatus) && <div className="question-state-card surface-card"><Sparkles size={17}/><span>Analysis is pending. No generated questions are shown until there are actual Unclear or Missing findings. You can add your own questions in the meantime.</span></div>}
+      {!analysisReady && <div className="question-state-card surface-card"><Sparkles size={17}/><span>Automatic requirement analysis is not connected in this frontend. Add custom questions to record the details you want to clarify.</span></div>}
       {analysisReady && questions.length === 0 && <div className="question-state-card surface-card"><Check size={17}/><span>{hasUnresolvedFindings ? "No questions are currently listed, although the analysis found details that may need follow-up. Add a custom question or return to review the findings." : "No clarification questions are needed based on the current analysis. You can still add a custom question."}</span></div>}
       {questions.length > 0 && <div className="question-cards">
         {questions.map((question, index) => {
@@ -1881,15 +1625,12 @@ function Questions({ project, questions, setQuestions, addQuestion, focusQuestio
     </section>
     <section className="questions-section further-clarification-section">
       <div className="questions-section-heading"><div><Eyebrow>FREELANCER REVIEW</Eyebrow><h2>Needs Further Clarification</h2><p>Select every question whose requirement or response still needs follow-up. This is separate from whether the client has answered it.</p></div></div>
-      {questions.length ? <div className="further-clarification-list">{questions.map((question, index) => <label className="further-clarification-item surface-card" key={`further-${question.id}`}><input type="checkbox" checked={Boolean(question.needsFurtherClarification)} onChange={(event) => updateQuestion(question.id, "needsFurtherClarification", event.target.checked)}/><span><strong>{question.category || "Functionality"}</strong><small>Question {String(index + 1).padStart(2, "0")} · {question.source === "custom" ? "Custom" : "AI generated"}</small><span>{question.text || "Question not written yet."}</span></span></label>)}</div> : <div className="question-state-card surface-card">Add or generate clarification questions to review them here.</div>}
+      {questions.length ? <div className="further-clarification-list">{questions.map((question, index) => <label className="further-clarification-item surface-card" key={`further-${question.id}`}><input type="checkbox" checked={Boolean(question.needsFurtherClarification)} onChange={(event) => updateQuestion(question.id, "needsFurtherClarification", event.target.checked)}/><span><strong>{question.category || "Functionality"}</strong><small>Question {String(index + 1).padStart(2, "0")} · {question.source === "custom" ? "Custom" : "Saved analysis"}</small><span>{question.text || "Question not written yet."}</span></span></label>)}</div> : <div className="question-state-card surface-card">Add custom clarification questions to review them here.</div>}
     </section>
     <div className="question-actions">
-      <Button variant="outline" onClick={onReanalyze} icon={Sparkles} disabled={!hasAnsweredResponses || reanalyzing}>{reanalyzing ? "Reanalysing…" : "Reanalyse with Client Answers"}</Button>
       <Button variant="outline" onClick={onBack} icon={ArrowLeft}>{project?.initialDraft ? "Back to Initial Draft" : "Back to Analysis"}</Button>
-      <Button onClick={onBrief} icon={ArrowRight} disabled={answersNeedAnalysis}>Generate Project Brief</Button>
+      <Button onClick={onBrief} icon={ArrowRight}>Generate Project Brief</Button>
     </div>
-    {answersNeedAnalysis && <div className="question-state-card surface-card" role="status">The client answers have changed since the last analysis. Reanalyse them before generating the Final Brief.</div>}
-    {reanalyzeError && <div className="question-state-card question-state-error surface-card" role="alert"><AlertCircle size={17}/><span>{reanalyzeError}</span></div>}
   </>;
 }
 
@@ -1899,7 +1640,8 @@ function ClientPortal({ questions, setQuestions, notify }) {
 }
 
 function FinalBrief({ project, requirements, questions, deliverables, onDocumentSave, onBack, onSave }) {
-  const analysisReady = Array.isArray(project?.analysis);
+  const hasSavedAnalysis = Array.isArray(project?.analysis);
+  const hasInitialDraft = Boolean(project?.initialDraft?.html);
   const briefData = project?.initialDraft?.data ? {
     ...project.briefData,
     description: project.initialDraft.data.overview,
@@ -1917,19 +1659,19 @@ function FinalBrief({ project, requirements, questions, deliverables, onDocument
     <PageHeading
       eyebrow="STAGE 03 / FINAL PROJECT BRIEF"
       title="Your Project Brief"
-      description="The initial analysis and draft, together with the actual responses recorded by the freelancer."
+      description="Your editable draft, project details, and client responses recorded by the freelancer."
       action={<span className="brief-status-indicator"><i/>Draft</span>}
     />
     <div className="brief-completion-overview">
-      <div className="brief-completion-stat"><span>REQUIREMENTS</span><strong>{analysisReady ? requirements.length : "—"}</strong></div>
+      <div className="brief-completion-stat"><span>REQUIREMENTS</span><strong>{hasSavedAnalysis ? requirements.length : "—"}</strong></div>
       <div className="brief-completion-stat confirmed"><span>CONFIRMED</span><strong>{requirements.filter((requirement) => requirement.status === "Confirmed").length}</strong></div>
       <div className="brief-completion-stat unresolved"><span>OPEN REQUIREMENTS</span><strong>{unresolvedCount}</strong></div>
       <div className="brief-completion-stat deliverable-total"><span>DELIVERABLES</span><strong>{deliverables.length}</strong></div>
     </div>
     <div className="brief-toolbar"><span><FileCheck2 size={15}/> PROJECT BRIEF / DRAFT</span><span className="draft-label">{questions.filter((question) => getQuestionStatus(question) !== "Answered").length} pending clarification questions</span></div>
-    {analysisReady
+    {hasInitialDraft
       ? <EditableDocument html={documentHtml} onSave={onDocumentSave} ariaLabel="Editable final project brief"/>
-      : <div className="surface-card analysis-state-card"><AlertCircle size={18}/><div><strong>Requirement analysis is not complete.</strong><p>Complete the actual project analysis before creating a final brief.</p></div></div>}
+      : <div className="surface-card analysis-state-card"><AlertCircle size={18}/><div><strong>No initial draft is available.</strong><p>Create the initial draft first; you can fill in its fields manually.</p></div></div>}
     <div className="final-brief-actions">
       <span>Review outstanding requirements and client responses before sharing this brief.</span>
       <div className="brief-page-actions">
